@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DOM to Figma</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family:
+          "Inter",
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        background: #ffffff;
+        padding: 16px;
+        width: 400px;
+        height: 500px;
+        display: flex;
+        flex-direction: column;
+      }
+
+      h1 {
+        font-size: 16px;
+        font-weight: 600;
+        color: #000;
+        margin-bottom: 16px;
+      }
+
+      .drop-zone {
+        flex: 1;
+        border: 2px dashed #ccc;
+        border-radius: 8px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: all 0.2s;
+        background: #f9f9f9;
+        padding: 32px;
+        text-align: center;
+      }
+
+      .drop-zone:hover {
+        border-color: #0066ff;
+        background: #f0f5ff;
+      }
+
+      .drop-zone.dragover {
+        border-color: #0066ff;
+        background: #e6f0ff;
+        border-style: solid;
+      }
+
+      .drop-icon {
+        font-size: 48px;
+        margin-bottom: 16px;
+      }
+
+      .drop-text {
+        font-size: 14px;
+        color: #333;
+        margin-bottom: 8px;
+      }
+
+      .drop-hint {
+        font-size: 12px;
+        color: #999;
+      }
+
+      .progress-container {
+        display: none;
+        margin-top: 16px;
+      }
+
+      .progress-container.show {
+        display: block;
+      }
+
+      .progress-bar {
+        width: 100%;
+        height: 8px;
+        background: #f0f0f0;
+        border-radius: 4px;
+        overflow: hidden;
+        margin-bottom: 8px;
+      }
+
+      .progress-fill {
+        height: 100%;
+        background: #0066ff;
+        transition: width 0.3s;
+        width: 0%;
+      }
+
+      .progress-text {
+        font-size: 12px;
+        color: #666;
+        text-align: center;
+      }
+
+      .status {
+        margin-top: 12px;
+        padding: 12px;
+        border-radius: 6px;
+        font-size: 13px;
+        display: none;
+      }
+
+      .status.show {
+        display: block;
+      }
+
+      .status.success {
+        background: #e6f7ed;
+        color: #0f6938;
+        border: 1px solid #b3e0c6;
+      }
+
+      .status.error {
+        background: #ffeaea;
+        color: #c41e3a;
+        border: 1px solid #ffcccc;
+      }
+
+      .btn {
+        width: 100%;
+        padding: 10px;
+        margin-top: 12px;
+        border: none;
+        border-radius: 6px;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.2s;
+      }
+
+      .btn-cancel {
+        background: #f0f0f0;
+        color: #333;
+        display: none;
+      }
+
+      .btn-cancel.show {
+        display: block;
+      }
+
+      .btn-cancel:hover {
+        background: #e0e0e0;
+      }
+
+      input[type="file"] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>DOM to Figma Importer</h1>
+
+    <div class="drop-zone" id="dropZone">
+      <div class="drop-icon">📄</div>
+      <div class="drop-text">Drag & Drop JSON file</div>
+      <div class="drop-hint">or click to browse</div>
+    </div>
+
+    <input type="file" id="fileInput" accept=".json" />
+
+    <div class="progress-container" id="progressContainer">
+      <div class="progress-bar">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="progress-text" id="progressText">Processing...</div>
+    </div>
+
+    <button class="btn btn-cancel" id="cancelBtn">Cancel</button>
+
+    <div class="status" id="status"></div>
+
+    <script>
+      // UI script for Figma plugin
+
+      const dropZone = document.getElementById("dropZone");
+      const fileInput = document.getElementById("fileInput");
+      const progressContainer = document.getElementById("progressContainer");
+      const progressFill = document.getElementById("progressFill");
+      const progressText = document.getElementById("progressText");
+      const cancelBtn = document.getElementById("cancelBtn");
+      const statusDiv = document.getElementById("status");
+
+      let isProcessing = false;
+
+      // Show status message
+      function showStatus(message, type = "info") {
+        statusDiv.textContent = message;
+        statusDiv.className = `status show ${type}`;
+
+        if (type === "success" || type === "error") {
+          setTimeout(() => {
+            statusDiv.className = "status";
+          }, 5000);
+        }
+      }
+
+      // Update progress
+      function updateProgress(current, total) {
+        const percent = Math.round((current / total) * 100);
+        progressFill.style.width = percent + "%";
+        progressText.textContent = `Creating nodes: ${current} / ${total} (${percent}%)`;
+      }
+
+      // Handle file selection
+      function handleFile(file) {
+        if (!file) return;
+
+        if (!file.name.endsWith(".json")) {
+          showStatus("Please select a JSON file", "error");
+          return;
+        }
+
+        const reader = new FileReader();
+
+        reader.onload = (e) => {
+          try {
+            const jsonData = JSON.parse(e.target.result);
+
+            // Validate JSON structure
+            if (!validateJSON(jsonData)) {
+              showStatus("Invalid JSON structure", "error");
+              return;
+            }
+
+            // Send to plugin code
+            isProcessing = true;
+            progressContainer.classList.add("show");
+            cancelBtn.classList.add("show");
+
+            parent.postMessage(
+              {
+                pluginMessage: {
+                  type: "import",
+                  data: jsonData,
+                },
+              },
+              "*",
+            );
+          } catch (error) {
+            showStatus("Invalid JSON file: " + error.message, "error");
+          }
+        };
+
+        reader.onerror = () => {
+          showStatus("Failed to read file", "error");
+        };
+
+        reader.readAsText(file);
+      }
+
+      // Validate JSON structure
+      function validateJSON(data) {
+        if (!data || typeof data !== "object") {
+          return false;
+        }
+
+        if (!data.meta || !data.tree) {
+          showStatus("Missing required fields: meta, tree", "error");
+          return false;
+        }
+
+        if (!Array.isArray(data.tree)) {
+          showStatus("tree must be an array", "error");
+          return false;
+        }
+
+        if (data.tree.length === 0) {
+          showStatus("tree is empty", "error");
+          return false;
+        }
+
+        // Validate first node has required fields
+        const firstNode = data.tree[0];
+        if (
+          !firstNode.id ||
+          !firstNode.tag ||
+          !firstNode.bounds ||
+          !firstNode.styles
+        ) {
+          showStatus(
+            "Invalid node structure: missing id, tag, bounds, or styles",
+            "error",
+          );
+          return false;
+        }
+
+        return true;
+      }
+
+      // Drop zone events
+      dropZone.addEventListener("click", () => {
+        if (!isProcessing) {
+          fileInput.click();
+        }
+      });
+
+      dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropZone.classList.add("dragover");
+      });
+
+      dropZone.addEventListener("dragleave", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropZone.classList.remove("dragover");
+      });
+
+      dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropZone.classList.remove("dragover");
+
+        if (isProcessing) return;
+
+        const files = e.dataTransfer.files;
+        if (files.length > 0) {
+          handleFile(files[0]);
+        }
+      });
+
+      // File input change
+      fileInput.addEventListener("change", (e) => {
+        if (e.target.files.length > 0) {
+          handleFile(e.target.files[0]);
+        }
+      });
+
+      // Cancel button
+      cancelBtn.addEventListener("click", () => {
+        parent.postMessage({ pluginMessage: { type: "cancel" } }, "*");
+        isProcessing = false;
+        progressContainer.classList.remove("show");
+        cancelBtn.classList.remove("show");
+        showStatus("Import cancelled", "error");
+      });
+
+      // Listen for messages from plugin code
+      window.onmessage = (event) => {
+        const msg = event.data.pluginMessage;
+
+        if (msg.type === "progress") {
+          updateProgress(msg.current, msg.total);
+        }
+
+        if (msg.type === "complete") {
+          isProcessing = false;
+          progressContainer.classList.remove("show");
+          cancelBtn.classList.remove("show");
+          showStatus(`✓ Successfully created ${msg.count} elements`, "success");
+        }
+
+        if (msg.type === "error") {
+          isProcessing = false;
+          progressContainer.classList.remove("show");
+          cancelBtn.classList.remove("show");
+          showStatus("Error: " + msg.message, "error");
+        }
+      };
+    </script>
+  </body>
+</html>
